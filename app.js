@@ -1,5 +1,5 @@
 // Agenda partagé — interface (vue Jour / Semaine / Mois / Planning)
-import * as B from './backend.js';
+import * as B from './backend.js?v=3';
 import { appName } from './config.js';
 
 const ICON={menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',left:'<path d="M15 5l-7 7 7 7"/>',right:'<path d="M9 5l7 7-7 7"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
@@ -148,7 +148,7 @@ function render(){
  S.occMap={};
  $('#period').textContent=periodLabel();
  const dn=pd(today()).getDate();$('#logod').textContent=dn;$('#tico').textContent=dn;
- const cw=canW();$('#new').hidden=!cw;$('#mnew').hidden=!cw;$('#ren').hidden=!S.isOwner;$('#smem').hidden=!S.isOwner;$('#simp').hidden=!cw;
+ const cw=canW();$('#new').hidden=!cw;$('#mnew').hidden=!cw;$('#ren').hidden=!S.isOwner;$('#smem').hidden=!S.isOwner;{const si=$('#simp');if(si)si.hidden=!cw}
  $('#instbar').hidden=!S.installEvt;
  const ws=$('#ws');if(ws)S.wsTop=ws.scrollTop;
  const v=S.view;

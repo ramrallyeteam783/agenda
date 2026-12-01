@@ -1,7 +1,7 @@
 // Service worker : permet d'installer l'app et de l'ouvrir même sans réseau.
 // Change le numéro de version quand tu modifies les fichiers de l'app.
-const CACHE = 'agenda-v2';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'backend.js', 'config.js', 'manifest.webmanifest',
+const CACHE = 'agenda-v3';
+const SHELL = ['./', 'index.html', 'styles.css?v=3', 'app.js?v=3', 'backend.js?v=3', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
