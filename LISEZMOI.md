@@ -77,6 +77,16 @@ Ouvre `config.js` avec un éditeur de texte (Bloc-notes, TextEdit, VS Code…) :
 
 ---
 
+## Importer ton Google Agenda
+
+1. Sur un ordinateur, ouvre Google Agenda, puis ⚙ **Paramètres → Importer et exporter → Exporter**. Google télécharge un fichier **.zip**.
+2. Dans l'agenda partagé, va dans le menu de gauche (ou touche ton avatar), puis **Importer Google Agenda**, et choisis le .zip.
+3. Coche les agendas à importer (les jours fériés et les anniversaires sont décochés au départ), puis **Importer**.
+
+Les événements importés sont à ton nom et dans ta couleur. Les répétitions simples restent des répétitions. Les plus compliquées (aux 2 semaines, le 2e mardi du mois…) sont copiées une par une, jusqu'à 2 ans dans le futur. Réimporter le même fichier remplace les mêmes événements, sans faire de doublons. Juste après une importation, le bouton **Annuler cette importation** les efface tous.
+
+C'est une copie : ce que tu ajoutes plus tard dans Google ne suit pas tout seul.
+
 ## Qui peut faire quoi
 
 | | Toi (gestionnaire) | Membre invité | Autre personne |

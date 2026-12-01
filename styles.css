@@ -282,3 +282,9 @@ textarea.fld{resize:vertical;min-height:72px}
 .pwf .primary{height:44px;margin-top:4px}
 .pwl{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:6px}
 .gcard>.primary{height:44px;padding:0 24px}
+.filebtn{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.imp-cal{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 16px;font-size:15px}
+.imp-cal input{width:20px;height:20px;accent-color:var(--blue);margin:0}
+.imp-cal small{color:var(--soft);margin-left:auto;white-space:nowrap}
+.imp-sum{margin:8px 16px 0;padding:10px 12px;border-radius:12px;background:var(--sel);color:var(--onsel);font-size:14px}
+.sheet .spin{margin:18px auto}

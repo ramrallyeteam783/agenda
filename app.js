@@ -148,7 +148,7 @@ function render(){
  S.occMap={};
  $('#period').textContent=periodLabel();
  const dn=pd(today()).getDate();$('#logod').textContent=dn;$('#tico').textContent=dn;
- const cw=canW();$('#new').hidden=!cw;$('#mnew').hidden=!cw;$('#ren').hidden=!S.isOwner;$('#smem').hidden=!S.isOwner;
+ const cw=canW();$('#new').hidden=!cw;$('#mnew').hidden=!cw;$('#ren').hidden=!S.isOwner;$('#smem').hidden=!S.isOwner;$('#simp').hidden=!cw;
  $('#instbar').hidden=!S.installEvt;
  const ws=$('#ws');if(ws)S.wsTop=ws.scrollTop;
  const v=S.view;
@@ -263,11 +263,173 @@ function openMembers(){if(!S.isOwner)return;ctx={members:true};openSheet(members
 function openRename(){openSheet(`<form id="renf" class="form" novalidate><h2 class="sh">Nom de l’agenda</h2><div class="srow"><span></span><input id="r-t" class="tin" maxlength="80" value="${esc(S.title)}" aria-label="Nom de l’agenda"></div><div class="acts"><button type="button" class="text" data-act="close">Annuler</button><button type="submit" class="primary">Enregistrer</button></div></form>`,'#r-t','Nom de l’agenda')}
 function setTitle(t){S.title=t;$('#title').textContent=t;document.title=t}
 
+/* ---------- importation (Google Agenda : fichier .zip ou .ics) ---------- */
+const IMP={cals:null,plan:null,busy:false,prog:'',done:null,err:''};
+const WD={SU:0,MO:1,TU:2,WE:3,TH:4,FR:5,SA:6};
+function cyrb(str){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return(4294967296*(2097151&h2)+(h1>>>0)).toString(36)}
+async function readZip(buf){
+ const v=new DataView(buf),u8=new Uint8Array(buf),td=new TextDecoder(),out=[];let e=-1;
+ for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-66000);i--){if(v.getUint32(i,true)===0x06054b50){e=i;break}}
+ if(e<0)throw new Error('zip');
+ let n=v.getUint16(e+10,true),p=v.getUint32(e+16,true);
+ for(let k=0;k<n;k++){
+  if(v.getUint32(p,true)!==0x02014b50)break;
+  const meth=v.getUint16(p+10,true),csz=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),lo=v.getUint32(p+42,true);
+  const name=td.decode(u8.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+  if(!/\.ics$/i.test(name))continue;
+  const st=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true),data=u8.subarray(st,st+csz);
+  let text;
+  if(meth===0)text=td.decode(data);
+  else if(meth===8){if(typeof DecompressionStream!=='function')throw new Error('nozip');text=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()}
+  else continue;
+  out.push({name:name.split('/').pop(),text});
+ }
+ return out;
+}
+const unesc=v=>v.replace(/\\n/gi,'\n').replace(/\\([,;\\])/g,'$1');
+const strip=s=>s.replace(/<br\s*\/?>/gi,'\n').replace(/<\/(p|div|li)>/gi,'\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\n{3,}/g,'\n\n').trim();
+const tzF={};
+function tzOff(tz,ms){let f=tzF[tz];if(!f)f=tzF[tz]=new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});const q={};for(const x of f.formatToParts(new Date(ms)))q[x.type]=x.value;return Date.UTC(+q.year,+q.month-1,+q.day,+q.hour%24,+q.minute,+q.second)-ms}
+function icsTime(val,params){
+ const m=/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(String(val).trim());if(!m)return null;
+ const[,Y,M,D,h,mi,s,z]=m;
+ if(!h||params.VALUE==='DATE')return{all:true,ds:`${Y}-${M}-${D}`};
+ const y=+Y,mo=+M-1,d=+D,H=+h,MI=+mi,SE=+(s||0);let dt;
+ if(z)dt=new Date(Date.UTC(y,mo,d,H,MI,SE));
+ else if(params.TZID){try{const g=Date.UTC(y,mo,d,H,MI,SE);const o=tzOff(params.TZID,g);let t=g-o;const o2=tzOff(params.TZID,t);if(o2!==o)t=g-o2;dt=new Date(t)}catch(e){dt=new Date(y,mo,d,H,MI,SE)}}
+ else dt=new Date(y,mo,d,H,MI,SE);
+ return{all:false,ds:ds(dt),tm:p2(dt.getHours())+':'+p2(dt.getMinutes()),ms:dt.getTime()};
+}
+function durMs(v){const m=/^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(String(v).trim());if(!m)return 0;return((+(m[2]||0)*7+ +(m[3]||0))*86400+ +(m[4]||0)*3600+ +(m[5]||0)*60+ +(m[6]||0))*1000}
+function icsParse(text){
+ const L=text.replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'').split('\n');let name='',cur=null,depth=0;const evs=[];
+ for(const line of L){
+  const U=line.toUpperCase();
+  if(U.startsWith('BEGIN:VEVENT')){cur={exd:[]};depth=0;continue}
+  if(U.startsWith('END:VEVENT')){if(cur)evs.push(cur);cur=null;continue}
+  if(U.startsWith('BEGIN:')&&cur){depth++;continue}
+  if(U.startsWith('END:')&&cur){depth--;continue}
+  if(depth>0)continue;
+  const i=line.indexOf(':');if(i<0)continue;
+  const parts=line.slice(0,i).split(';'),pn=parts[0].toUpperCase(),val=line.slice(i+1),params={};
+  for(const x of parts.slice(1)){const j=x.indexOf('=');if(j>0)params[x.slice(0,j).toUpperCase()]=x.slice(j+1).replace(/^"|"$/g,'')}
+  if(!cur){if(pn==='X-WR-CALNAME')name=unesc(val);continue}
+  if(pn==='UID')cur.uid=val;
+  else if(pn==='SUMMARY')cur.sum=unesc(val);
+  else if(pn==='LOCATION')cur.loc=unesc(val);
+  else if(pn==='DESCRIPTION')cur.desc=strip(unesc(val));
+  else if(pn==='DTSTART')cur.st=icsTime(val,params);
+  else if(pn==='DTEND')cur.en=icsTime(val,params);
+  else if(pn==='DURATION')cur.dur=val;
+  else if(pn==='RRULE'){cur.rr={};for(const kv of val.split(';')){const j=kv.indexOf('=');if(j>0)cur.rr[kv.slice(0,j).toUpperCase()]=kv.slice(j+1).toUpperCase()}}
+  else if(pn==='EXDATE'){for(const x of val.split(',')){const t=icsTime(x,params);if(t)cur.exd.push(t.ds)}}
+  else if(pn==='RECURRENCE-ID'){const t=icsTime(val,params);if(t)cur.rid=t.ds}
+  else if(pn==='STATUS')cur.cancel=/CANCELLED/i.test(val);
+ }
+ return{name,evs};
+}
+function baseOf(ev){
+ const st=ev.st;if(!st)return null;
+ let all=st.all,d=st.ds,e=d,s='',f='';
+ if(all){if(ev.en&&ev.en.all&&ev.en.ds>d)e=add(ev.en.ds,-1);else if(ev.dur){const n=Math.round(durMs(ev.dur)/864e5);if(n>1)e=add(d,n-1)}}
+ else{s=st.tm;let end=null;if(ev.en&&!ev.en.all)end=ev.en.ms;else if(ev.dur)end=st.ms+durMs(ev.dur);
+  if(end&&end>st.ms){const ed=new Date(end);e=ds(ed);f=p2(ed.getHours())+':'+p2(ed.getMinutes());if(e>d&&f==='00:00'){e=add(e,-1);f='23:59'}if(e===d&&mins(f)<=mins(s))f=''}}
+ return{t:(ev.sum||'').trim()||'(Sans titre)',d,e:e<d?d:e,all,s,f,loc:ev.loc||'',n:ev.desc||''};
+}
+function rrSimple(rr,d){
+ if(+(rr.INTERVAL||1)!==1||rr.BYSETPOS||rr.BYWEEKNO||rr.BYYEARDAY||rr.BYHOUR||rr.BYMINUTE)return null;
+ const dt=pd(d),by=rr.BYDAY?rr.BYDAY.split(','):null;
+ if(by&&by.some(x=>!(x in WD)))return null;
+ if(rr.FREQ==='DAILY')return rr.BYMONTH||rr.BYMONTHDAY?null:by?{r:'w',days:by.map(x=>WD[x])}:{r:'d'};
+ if(rr.FREQ==='WEEKLY')return rr.BYMONTH?null:{r:'w',days:by?by.map(x=>WD[x]):[dt.getDay()]};
+ if(rr.FREQ==='MONTHLY')return by||rr.BYMONTH||(rr.BYMONTHDAY&&+rr.BYMONTHDAY!==dt.getDate())?null:{r:'m'};
+ if(rr.FREQ==='YEARLY')return by||(rr.BYMONTH&&+rr.BYMONTH!==dt.getMonth()+1)||(rr.BYMONTHDAY&&+rr.BYMONTHDAY!==dt.getDate())?null:{r:'y'};
+ return null;
+}
+function rrExpand(rr,d,limit){
+ const out=[],iv=Math.max(1,+(rr.INTERVAL||1)),cnt=rr.COUNT?+rr.COUNT:Infinity,un=rr.UNTIL?(icsTime(rr.UNTIL,{})||{}).ds:null,end=un&&un<limit?un:limit;
+ const st=pd(d),by=rr.BYDAY?rr.BYDAY.split(','):null,bmd=rr.BYMONTHDAY?rr.BYMONTHDAY.split(',').map(Number):null,bm=rr.BYMONTH?rr.BYMONTH.split(',').map(Number):null;
+ const push=s=>{if(s>=d&&s<=end&&out.length<cnt)out.push(s)};
+ const nth=(y,m,tok)=>{const mm=/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(tok);if(!mm)return[];const w=WD[mm[2]],n=mm[1]?+mm[1]:0,last=new Date(y,m+1,0,12).getDate(),dd=[];for(let k=1;k<=last;k++)if(new Date(y,m,k,12).getDay()===w)dd.push(k);if(!n)return dd;const k=n>0?dd[n-1]:dd[dd.length+n];return k?[k]:[]};
+ const mdays=(y,m)=>{const last=new Date(y,m+1,0,12).getDate();let ks=[];if(by)for(const t of by)ks.push(...nth(y,m,t));if(bmd)ks.push(...bmd.map(k=>k<0?last+k+1:k));if(!by&&!bmd)ks=[st.getDate()];return[...new Set(ks)].filter(k=>k>=1&&k<=last).sort((a,b)=>a-b)};
+ let g=0;
+ if(rr.FREQ==='DAILY'){for(let k=0;g++<20000;k+=iv){const s=add(d,k);if(s>end||out.length>=cnt)break;const x=pd(s);if(by&&!by.some(t=>WD[t.slice(-2)]===x.getDay()))continue;if(bm&&!bm.includes(x.getMonth()+1))continue;push(s)}}
+ else if(rr.FREQ==='WEEKLY'){const days=by?[...new Set(by.map(t=>WD[t.slice(-2)]))].sort((a,b)=>a-b):[st.getDay()],w0=add(d,-st.getDay());for(let k=0;g++<5000;k+=iv){const w=add(w0,k*7);if(w>end||out.length>=cnt)break;for(const wd of days)push(add(w,wd))}}
+ else if(rr.FREQ==='MONTHLY'){for(let k=0;g++<2400;k+=iv){const x=new Date(st.getFullYear(),st.getMonth()+k,1,12),y=x.getFullYear(),m=x.getMonth();if(ds(x)>end||out.length>=cnt)break;if(bm&&!bm.includes(m+1))continue;for(const day of mdays(y,m))push(ds(new Date(y,m,day,12)))}}
+ else if(rr.FREQ==='YEARLY'){for(let k=0;g++<300;k+=iv){const y=st.getFullYear()+k;if(`${y}-01-01`>end||out.length>=cnt)break;for(const mo of(bm||[st.getMonth()+1])){const m=mo-1,last=new Date(y,m+1,0,12).getDate();const dl=by||bmd?mdays(y,m):(st.getDate()<=last?[st.getDate()]:[]);for(const day of dl)push(ds(new Date(y,m,day,12)))}}}
+ return out;
+}
+function planImport(){
+ const map=new Map();let rec=0,single=0,skip=0;const limit=add(today(),730);
+ for(const c of IMP.cals||[]){if(!c.on)continue;
+  const over={};for(const ev of c.evs)if(ev.rid&&ev.uid)(over[ev.uid]=over[ev.uid]||[]).push(ev.rid);
+  for(const ev of c.evs){
+   if(ev.rid&&ev.cancel)continue;
+   if(ev.cancel){skip++;continue}
+   const b=baseOf(ev);if(!b){skip++;continue}
+   const key=S.me+'|'+(ev.uid||b.t+'|'+b.d+'|'+b.s)+'|'+(ev.rid||'');
+   if(!ev.rr||ev.rid){map.set('g'+cyrb(key),{...b,r:'',u:'',x:[]});single++;continue}
+   const len=diff(b.d,b.e),ex=new Set([...ev.exd,...(over[ev.uid]||[])]),sm=rrSimple(ev.rr,b.d);
+   if(sm&&!(ev.rr.COUNT&&sm.days&&sm.days.length>1)){
+    let u=ev.rr.UNTIL?((icsTime(ev.rr.UNTIL,{})||{}).ds||''):'';
+    if(ev.rr.COUNT){const o=rrExpand(ev.rr,b.d,'9999-12-31');u=o.length?o[o.length-1]:b.d}
+    if(sm.days){const sd=pd(b.d).getDay();for(const wd of new Set(sm.days)){const first=add(b.d,(wd-sd+7)%7);if(u&&first>u)continue;map.set('g'+cyrb(key+'|'+wd),{...b,d:first,e:add(first,len),r:'w',u,x:[...ex].filter(s=>s>=first&&pd(s).getDay()===wd).sort().slice(-300)});rec++}}
+    else{map.set('g'+cyrb(key),{...b,r:sm.r,u,x:[...ex].filter(s=>s>=b.d).sort().slice(-300)});rec++}
+   }else{
+    for(const s of rrExpand(ev.rr,b.d,limit).filter(s=>!ex.has(s)).slice(0,500))map.set('g'+cyrb(key+'|'+s),{...b,d:s,e:add(s,len),r:'',u:'',x:[]});
+    rec++;
+   }
+  }
+ }
+ IMP.plan={items:[...map].map(([id,o])=>({id,o})),rec,single,skip};
+}
+const noisy=n=>/f[ée]ri[ée]|holiday|anniversaire|birthday|contacts/i.test(n);
+function importHTML(){
+ if(IMP.busy)return`<h2 class="sh">Importation en cours…</h2><p class="ptxt" id="imp-prog">${esc(IMP.prog)}</p><div class="spin" aria-label="Importation"></div><p class="ptxt hint">Garde cette page ouverte jusqu’à la fin.</p>`;
+ if(IMP.done)return`<h2 class="sh">C’est fait!</h2><p class="ptxt">${IMP.done.length} événement${IMP.done.length>1?'s':''} importé${IMP.done.length>1?'s':''} dans ton agenda, à ton nom et dans ta couleur. Tu peux les modifier ou les supprimer comme les autres.</p><div class="acts"><button class="text" data-act="impundo">Annuler cette importation</button><button class="primary" data-act="impclose">OK</button></div>`;
+ if(IMP.cals){planImport();const P=IMP.plan,n=P.items.length,big=n>19000;
+  return`<h2 class="sh">Importer de Google Agenda</h2><p class="ptxt hint">Choisis les agendas à importer :</p>${IMP.cals.map((c,i)=>`<label class="imp-cal"><input type="checkbox" id="imp-c-${i}"${c.on?' checked':''}> <span>${esc(c.name)}</span><small>${c.evs.filter(e=>!e.rid).length} évén.</small></label>`).join('')}
+  <p class="imp-sum">${n?`<b>${n}</b> événement${n>1?'s':''} à importer${P.rec?`, dont ${P.rec} qui se répète${P.rec>1?'nt':''}`:''}.`:'Aucun événement à importer.'}${P.skip?` ${P.skip} annulé${P.skip>1?'s':''} ou incomplet${P.skip>1?'s':''} ignoré${P.skip>1?'s':''}.`:''}</p>
+  ${big?'<p class="err" style="margin-top:8px">C’est plus que la limite gratuite d’une journée (20 000). Décoche des agendas.</p>':''}
+  <p class="ptxt hint" style="margin-top:10px">Ils seront à ton nom. Réimporter le même fichier remplace les mêmes événements, sans doublons.</p>
+  <div class="acts"><button class="text" data-act="impback">Autre fichier</button><button class="primary" data-act="impgo"${!n||big?' disabled':''}>Importer ${n||''}</button></div>`}
+ return`<h2 class="sh">Importer de Google Agenda</h2>
+ <ol class="steps"><li>Sur un ordinateur, ouvre Google Agenda, puis ⚙ <b>Paramètres → Importer et exporter → Exporter</b>. Google télécharge un fichier <b>.zip</b>.</li><li>Choisis ce fichier ici (le .zip au complet, ou un fichier .ics).</li></ol>
+ <div class="mtools"><a class="tl" href="https://calendar.google.com/calendar/r/settings/export" target="_blank" rel="noopener">${ic('link',18)}Ouvrir l’exportation de Google Agenda</a></div>
+ ${IMP.err?`<p class="err" style="margin-top:10px">${esc(IMP.err)}</p>`:''}
+ <p class="ptxt hint" style="margin-top:10px">C’est une copie : ce que tu ajoutes plus tard dans Google ne suit pas tout seul.</p>
+ <div class="acts"><button class="text" data-act="close">Annuler</button><label class="primary filebtn">${ic('dl',18)}Choisir le fichier<input type="file" id="imp-f" accept=".zip,.ics,text/calendar,application/zip" hidden></label></div>`;
+}
+function showImport(){if(!$('#ov').hidden&&ctx.imp){const sh=$('#sheet');sh.innerHTML=importHTML();return}ctx={imp:true};openSheet(importHTML(),'[data-act=impgo],label.filebtn,[data-act=impclose],button','Importer de Google Agenda',null,true)}
+function openImport(){if(!canW())return;if(!IMP.busy){IMP.done=null;IMP.cals=null;IMP.err=''}showImport()}
+async function importFile(file){
+ IMP.err='';
+ try{
+  const buf=await file.arrayBuffer(),u8=new Uint8Array(buf);let files;
+  if(u8[0]===0x50&&u8[1]===0x4b)files=await readZip(buf);
+  else files=[{name:file.name,text:new TextDecoder().decode(u8)}];
+  const cals=files.map(f=>{const r=icsParse(f.text),name=r.name||f.name.replace(/\.ics$/i,'');return{name,evs:r.evs,on:!noisy(name)}}).filter(c=>c.evs.length);
+  if(!cals.length){IMP.err='Aucun événement trouvé dans ce fichier. Choisis le .zip ou un fichier .ics exporté de Google Agenda.';showImport();return}
+  if(!cals.some(c=>c.on))cals.forEach(c=>c.on=true);
+  IMP.cals=cals;showImport();
+ }catch(e){IMP.err=e&&e.message==='nozip'?'Ton navigateur ne sait pas ouvrir le .zip : décompresse-le d’abord, puis choisis le fichier .ics.':'Ce fichier n’a pas pu être lu. Choisis le .zip ou un fichier .ics exporté de Google Agenda.';showImport()}
+}
+async function runImport(){
+ const items=IMP.plan.items.map(it=>{const o=clean(it.o);return{id:it.id,data:{...o,owner:S.me,last:o.r?(o.u||'9999-12-31'):o.e,updatedAt:B.stamp()}}});
+ IMP.busy=true;IMP.prog=`0 sur ${items.length}`;showImport();
+ try{await B.setMany(items,n=>{IMP.prog=`${n} sur ${items.length}`;const p=$('#imp-prog');if(p)p.textContent=IMP.prog});IMP.done=items.map(x=>x.id)}
+ catch(e){IMP.busy=false;IMP.cals=null;IMP.err=e&&e.code==='permission-denied'?'L’importation a été refusée par la base de données.':e&&e.code==='resource-exhausted'?'La limite gratuite du jour est atteinte. Réessaie demain : ce qui est déjà importé reste.':'L’importation s’est arrêtée (connexion?). Réessaie : ce qui est déjà importé ne sera pas dupliqué.';showImport();return}
+ IMP.busy=false;IMP.cals=null;showImport();
+}
+async function undoImport(){const ids=IMP.done||[];if(!ids.length)return;IMP.busy=true;IMP.prog='Suppression…';showImport();
+ try{await B.delMany(ids,n=>{IMP.prog=`Suppression : ${n} sur ${ids.length}`;const p=$('#imp-prog');if(p)p.textContent=IMP.prog})}catch(e){failed(e)}
+ IMP.busy=false;IMP.done=null;closeSheet();toast('Importation annulée')}
+
 /* ---------- compte ---------- */
 function avatarInner(){const u=S.user;if(u&&typeof u.photoURL==='string'&&u.photoURL.startsWith('https://'))return null;return(String((u&&u.displayName)||S.email||'?').trim().charAt(0)||'?').toUpperCase()}
 function paintAvatar(el){el.textContent='';const t=avatarInner();if(t){el.textContent=t;return}const img=new Image();img.alt='';img.referrerPolicy='no-referrer';img.onerror=()=>{el.textContent=(S.email||'?').charAt(0).toUpperCase()};img.src=S.user.photoURL;el.append(img)}
 function openAcct(){const a=$('#acct');if(!a.hidden){a.hidden=true;return}
- a.innerHTML=`<div class="big" id="bigav"></div><b></b><small></small>${S.isOwner?`<button data-act="members">${ic('share')}Membres et invitations</button>`:''}${S.installEvt?`<button data-act="install">${ic('dl')}Installer l’app</button>`:''}<button data-act="signout">${ic('out')}Se déconnecter</button>`;
+ a.innerHTML=`<div class="big" id="bigav"></div><b></b><small></small>${S.isOwner?`<button data-act="members">${ic('share')}Membres et invitations</button>`:''}<button data-act="import">${ic('dl')}Importer Google Agenda</button>${S.installEvt?`<button data-act="install">${ic('dl')}Installer l’app</button>`:''}<button data-act="signout">${ic('out')}Se déconnecter</button>`;
  a.querySelector('b').textContent=(S.user&&S.user.displayName)||'';a.querySelector('small').textContent=S.email;paintAvatar($('#bigav'));a.hidden=false;
  const f=a.querySelector('button');if(f)f.focus()}
 async function install(){const e=S.installEvt;if(!e)return;S.installEvt=null;render();try{await e.prompt()}catch(x){}}
@@ -358,10 +520,16 @@ $('#sheet').addEventListener('click',ev=>{
   if(one){putEvent(x.id,{...prev,x:[...prev.x,x.s]});toast('Événement supprimé',()=>putEvent(x.id,prev))}else{dropEvent(x.id);toast('Série supprimée',()=>putEvent(x.id,prev))}}
  else if(a==='newday'){const d=ctx.day;closeSheet();openNew({d})}
  else if(a==='pick'){const i=+b.dataset.i;closeSheet();if(i>=0&&i<PAL.length){B.setProfile(S.me,myProfile(i)).catch(failed);toast('Couleur modifiée')}}
+ else if(a==='impgo'){if(IMP.plan&&IMP.plan.items.length)runImport()}
+ else if(a==='impback'){IMP.cals=null;IMP.err='';showImport()}
+ else if(a==='impclose'){IMP.done=null;closeSheet()}
+ else if(a==='impundo')undoImport();
  else if(a==='copylink'){navigator.clipboard.writeText(appUrl()).then(()=>toast('Lien copié : '+appUrl())).catch(()=>toast('Lien : '+appUrl()))}
 });
 $('#sheet').addEventListener('change',ev=>{
  const id=ev.target.id;
+ if(id==='imp-f'&&ev.target.files&&ev.target.files[0]){importFile(ev.target.files[0]);return}
+ if(id.startsWith('imp-c-')&&IMP.cals){const c=IMP.cals[+id.slice(6)];if(c){c.on=ev.target.checked;showImport()}return}
  if(id==='f-all')document.querySelectorAll('#evf .tm').forEach(l=>{l.hidden=ev.target.checked});
  if(id==='f-r')$('#f-uw').hidden=!ev.target.value;
  if(id==='f-d'){const e=$('#f-e');if(validD(ev.target.value)&&(!validD(e.value)||e.value<ev.target.value))e.value=ev.target.value}
@@ -383,12 +551,13 @@ $('#side').addEventListener('click',ev=>{
  if(ev.target.closest('[data-act=color]')){openColor();return}
  if(ev.target.closest('[data-act=help]')){if(drawerMode())toggleSide(false);openHelp();return}
  if(ev.target.closest('[data-act=members]')){if(drawerMode())toggleSide(false);openMembers();return}
+ if(ev.target.closest('[data-act=import]')){if(drawerMode())toggleSide(false);openImport();return}
  if(ev.target.closest('#inst')){install();return}
  const p=ev.target.closest('[data-pp]');if(!p)return;const u=p.dataset.pp;
  S.hidden.has(u)?S.hidden.delete(u):S.hidden.add(u);try{localStorage.setItem('agp-hidden',JSON.stringify([...S.hidden]))}catch(e){}render();
 });
 $('#acct').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;$('#acct').hidden=true;const a=b.dataset.act;
- if(a==='members')openMembers();else if(a==='install')install();else if(a==='signout')B.signOut()});
+ if(a==='members')openMembers();else if(a==='import')openImport();else if(a==='install')install();else if(a==='signout')B.signOut()});
 $('#avb').addEventListener('click',ev=>{ev.stopPropagation();openAcct()});
 $('#vbtn').addEventListener('click',ev=>{ev.stopPropagation();const m=$('#vmenu');m.hidden=!m.hidden;$('#vbtn').setAttribute('aria-expanded',String(!m.hidden));if(!m.hidden){const c=m.querySelector('[aria-checked=true]');if(c)c.focus()}});
 $('#vmenu').addEventListener('click',ev=>{const b=ev.target.closest('[data-view]');if(b)setView(b.dataset.view)});

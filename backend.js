@@ -64,3 +64,21 @@ export const setProfile = (uid, data) => fb.setDoc(fb.doc(db, 'people', uid), da
 export const addMember = email => fb.setDoc(fb.doc(db, 'members', email), { email, addedAt: fb.serverTimestamp() });
 export const removeMember = email => fb.deleteDoc(fb.doc(db, 'members', email));
 export const setName = name => fb.setDoc(fb.doc(db, 'config', 'main'), { name });
+
+// Écriture en lots (importation) : 400 documents par envoi
+export async function setMany(items, onProgress) {
+  for (let i = 0; i < items.length; i += 400) {
+    const b = fb.writeBatch(db);
+    for (const it of items.slice(i, i + 400)) b.set(fb.doc(db, 'events', it.id), it.data);
+    await b.commit();
+    if (onProgress) onProgress(Math.min(i + 400, items.length));
+  }
+}
+export async function delMany(ids, onProgress) {
+  for (let i = 0; i < ids.length; i += 400) {
+    const b = fb.writeBatch(db);
+    for (const id of ids.slice(i, i + 400)) b.delete(fb.doc(db, 'events', id));
+    await b.commit();
+    if (onProgress) onProgress(Math.min(i + 400, ids.length));
+  }
+}
